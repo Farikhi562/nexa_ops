@@ -1,0 +1,9 @@
+{
+  "name": "NEXA Ops Center",
+  "short_name": "NEXA Ops",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06111f",
+  "theme_color": "#06111f",
+  "icons": [{ "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
