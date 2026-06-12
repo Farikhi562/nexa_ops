@@ -1,10 +1,68 @@
-# NEXA Ops Center v3.2 — Supabase Edition
+# NEXA Ops Center v4.0 — Supabase Edition
 
 Internal operations dashboard for NEXA Tech Labs, built with React + Vite + Tailwind + **Supabase** (Postgres, Auth, Realtime).
 
 Target URL: `ops.nexatechlabs.my.id`
 
-## Baru di v3.2: CEO Tools
+## Baru di v4.0: 4 Fitur Besar Sekaligus 🚀
+
+### 1. Notifikasi 🔔
+Ikon lonceng di header dengan badge jumlah. Otomatis menampilkan: task overdue, task aktif milikmu, approval pending CEO, bug belum closed, invoice belum lunas, slip gaji baru, dan reminder belum absen. Tap notifikasi → langsung lompat ke modulnya. Hanya muncul sesuai akses role.
+
+### 2. Slip Gaji PDF 🧾
+Tombol "Download PDF" di tiap slip → buka tampilan slip rapi siap cetak/simpan. Di HP & desktop: pilih "Save as PDF" di dialog print. Cocok untuk arsip dan dikirim ke anggota. Tidak butuh tanda tangan basah.
+
+### 3. Install ke HP (PWA) 📲
+Aplikasi sekarang installable. Di HP: menu browser → "Add to Home Screen". Di desktop Chrome: ikon install di address bar, atau tombol "⤓ Install" yang muncul di header. Setelah terinstall jalan seperti app native, plus offline shell (tetap butuh internet untuk data Supabase). Panduan juga ada di SOP Center.
+
+### 4. Search Global + Kalender 🔍📅
+- **Search**: kotak pencarian di header (desktop & mobile) — cari project, task, lead/client, anggota tim, invoice, slip gaji, bug dalam satu tempat. Tap hasil → lompat ke modul.
+- **Kalender**: modul baru menampilkan semua deadline project, due date task, dan jatuh tempo invoice dalam tampilan bulanan + daftar "Mendatang". Item overdue ditandai merah.
+
+## v3.4: Lupa Password & Ganti Password 🔑
+
+- **Lupa password** (di halaman login): klik "Lupa password?" → masukkan email → Supabase kirim link reset. Buka link itu di device yang sama → muncul form "Buat password baru".
+- **Ganti password sendiri**: tersedia di Settings (semua role) — tidak perlu lagi minta CEO/CTO reset manual via dashboard.
+
+### ⚠️ Wajib disetel agar link reset bekerja
+
+Di Supabase Dashboard → **Authentication → URL Configuration**:
+
+1. **Site URL** → isi domain production, mis. `https://ops.nexatechlabs.my.id` (atau URL Netlify kamu).
+2. **Redirect URLs** → tambahkan semua URL yang dipakai untuk akses app, contoh:
+   - `https://ops.nexatechlabs.my.id`
+   - `https://<nama-project>.netlify.app`
+   - `http://localhost:5173` (untuk development)
+
+Tanpa ini, link reset password akan redirect ke alamat yang salah dan gagal.
+
+**Catatan kuota email**: Supabase pakai email bawaan (built-in SMTP) dengan limit sekitar beberapa email/jam di free tier — cukup untuk tim kecil. Kalau sering kena limit, set custom SMTP di Authentication → Email Templates / SMTP Settings.
+
+## Baru di v3.3
+
+- **Responsif penuh**: nav pill horizontal yang bisa di-scroll di HP/tablet, tombol logout selalu terjangkau, indikator sync versi compact, header tidak meluber di layar kecil. Desktop tetap pakai sidebar.
+- **Profil Saya + Quick Check-in**: panel di Dashboard — sapaan, role, fee %, jumlah task aktif, dan tombol "Check-in Hadir Sekarang" sekali tap (langsung tercatat di Attendance).
+- **SOP baru di SOP Center**: Onboarding Karyawan Baru, Email Login (kebijakan Gmail), dan Offboarding.
+
+### Pakai Gmail untuk login? Bisa, dan tidak perlu "ngakalin"
+
+Email domain `@nexatechlabs.my.id` **tidak wajib aktif/hidup** — aplikasi tidak pernah mengirim email verifikasi karena user dibuat admin dengan "Auto Confirm". Email di sini cuma berfungsi sebagai *identitas pencocokan*. Jadi:
+
+1. Buat user di Supabase Auth pakai **Gmail pribadi** anggota (mis. `ucup.yusuf@gmail.com`) + password, centang Auto Confirm.
+2. Login sebagai CEO → modul **Team** → ubah "Login Email" anggota tersebut jadi Gmail yang sama.
+3. Selesai. Dia login pakai Gmail-nya, role tetap sesuai Team Directory.
+
+Bonus pakai Gmail aktif: fitur reset password Supabase jadi bisa dipakai kalau suatu saat dibutuhkan.
+
+### Alur karyawan baru (juga ada di SOP Center)
+
+1. CEO buka modul **Team** → form "Tambah Anggota Baru": nama, email login (Gmail boleh), role, fee %.
+2. Admin buat akun di **Supabase Auth** dengan email yang sama + password sementara (Auto Confirm).
+3. Kirim password via DM pribadi, minta segera diganti.
+4. Hari pertama: login → check-in dari dashboard → baca SOP Center.
+5. Keluar dari tim? Klik **Nonaktifkan** di Team Directory — aksesnya langsung turun jadi Guest.
+
+## v3.2: CEO Tools
 
 - **Tambah Anggota Baru** (CEO): form di modul Team — nama, email login, role, fee %. Catatan: akun password tetap dibuat di Supabase Auth (Authentication → Add user) dengan email yang sama; aplikasi yang menentukan role-nya.
 - **Nonaktifkan anggota** (CEO): satu klik di Team Directory. Anggota Inactive yang login otomatis turun jadi Guest (akses dicabut tanpa hapus akun).

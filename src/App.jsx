@@ -30,6 +30,7 @@ const navItems = [
   { id: 'projects', label: 'Project Workflow', icon: '◆', scope: 'projects' },
   { id: 'tasks', label: 'Work Board', icon: '✓', scope: 'tasks' },
   { id: 'attendance', label: 'Attendance', icon: '🕒', scope: 'attendance' },
+  { id: 'calendar', label: 'Kalender', icon: '📅', scope: 'dashboard' },
   { id: 'crm', label: 'CRM Discovery', icon: '🤝', scope: 'crm' },
   { id: 'contracts', label: 'Contracts', icon: '📄', scope: 'contracts' },
   { id: 'qa', label: 'QA Lab', icon: '🧪', scope: 'qa' },
@@ -89,6 +90,42 @@ function canAccess(user, scope) {
   return allowed.includes('all') || allowed.includes(scope) || scope === 'settings';
 }
 
+function buildNotifications(data, user) {
+  const list = [];
+  const t = today();
+  const overdue = data.tasks.filter((x) => x.status !== 'Done' && x.dueDate && x.dueDate < t);
+  if (overdue.length) list.push({ id: 'n-overdue', icon: '⏰', tone: 'danger', text: `${overdue.length} task lewat deadline`, target: 'tasks', scope: 'tasks' });
+  const myTasks = data.tasks.filter((x) => x.assignee === user?.name && x.status !== 'Done');
+  if (myTasks.length) list.push({ id: 'n-mytasks', icon: '✓', tone: 'warning', text: `${myTasks.length} task aktif buat kamu`, target: 'tasks', scope: 'tasks' });
+  const pendingApproval = data.approvals.filter((a) => a.status === 'Pending CEO');
+  if (pendingApproval.length) list.push({ id: 'n-approval', icon: '⚖', tone: 'warning', text: `${pendingApproval.length} approval menunggu CEO`, target: 'approvals', scope: 'dashboard' });
+  const openBugs = data.bugs.filter((b) => b.status !== 'Closed');
+  if (openBugs.length) list.push({ id: 'n-bugs', icon: '🐞', tone: 'warning', text: `${openBugs.length} bug belum closed`, target: 'qa', scope: 'qa' });
+  const unpaid = data.invoices.filter((i) => i.status !== 'Paid' && i.status !== 'Cancelled');
+  if (unpaid.length) list.push({ id: 'n-invoice', icon: '💸', tone: 'warning', text: `${unpaid.length} invoice belum lunas`, target: 'finance', scope: 'finance' });
+  const myDraftSlip = (data.paySlips || []).filter((s) => s.member === user?.name && s.status !== 'Paid');
+  if (myDraftSlip.length) list.push({ id: 'n-slip', icon: '🧾', tone: 'neutral', text: `${myDraftSlip.length} slip gaji kamu siap dilihat`, target: 'payroll', scope: 'payroll' });
+  const notAbsentToday = !(data.attendance || []).some((a) => a.date === t && a.member === user?.name);
+  if (notAbsentToday && user?.role !== 'Guest') list.push({ id: 'n-absen', icon: '🕒', tone: 'neutral', text: 'Kamu belum absen hari ini', target: 'attendance', scope: 'attendance' });
+  return list.filter((n) => canAccess(user, n.scope));
+}
+
+function useInstallPrompt() {
+  const [deferred, setDeferred] = useState(null);
+  const [installed, setInstalled] = useState(false);
+  useEffect(() => {
+    const onPrompt = (e) => { e.preventDefault(); setDeferred(e); };
+    const onInstalled = () => { setInstalled(true); setDeferred(null); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    if (window.matchMedia('(display-mode: standalone)').matches) setInstalled(true);
+    return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onInstalled); };
+  }, []);
+  async function promptInstall() { if (!deferred) return; deferred.prompt(); await deferred.userChoice; setDeferred(null); }
+  return { canInstall: Boolean(deferred), installed, promptInstall };
+}
+
+
 function Pill({ children, tone }) {
   const styles = {
     success: 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200',
@@ -124,18 +161,52 @@ function Table({ columns, rows, renderRow }) {
 function Progress({ value }) { return <div className="h-2 w-full overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-nexa-teal" style={{ width: `${Math.min(100, Math.max(0, Number(value || 0)))}%` }} /></div>; }
 
 function Login() {
+  const [mode, setMode] = useState('signin'); // 'signin' | 'forgot'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
+
   async function submit(event) {
     event.preventDefault();
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setInfo('');
     const { error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (authError) setError(authError.message === 'Invalid login credentials' ? 'Email atau password salah. Akun dibuat oleh admin di Supabase Auth.' : authError.message);
     setBusy(false);
   }
-  return <main className="min-h-screen overflow-hidden bg-[radial-gradient(circle_at_top_left,_rgba(25,211,197,0.22),_transparent_35%),linear-gradient(135deg,_#06111f_0%,_#0a172a_52%,_#102540_100%)] text-white"><div className="mx-auto grid min-h-screen w-full max-w-7xl items-center gap-10 px-5 py-10 lg:grid-cols-[1.15fr_0.85fr]"><div><div className="mb-6 inline-flex items-center gap-2 rounded-full border border-nexa-teal/25 bg-nexa-teal/10 px-4 py-2 text-sm font-semibold text-nexa-mint"><span className="h-2 w-2 rounded-full bg-nexa-teal shadow-[0_0_20px_#19d3c5]" /> v3.0 · Supabase Cloud</div><h1 className="max-w-4xl text-5xl font-black leading-tight md:text-7xl">NEXA <span className="text-nexa-teal">Ops</span> Center</h1><p className="mt-5 max-w-2xl text-lg leading-8 text-slate-300">Internal operating system NEXA dengan database Postgres beneran. Project, CRM, QA, finance, attendance, approval, risk, report, semuanya tersinkronisasi realtime antar device. WhatsApp group resmi pensiun dari jabatan ERP. 🫡</p><div className="mt-8 grid gap-3 sm:grid-cols-2">{['Supabase Auth: login email + password asli', 'Database Postgres + Row Level Security', 'Realtime sync antar device & anggota tim', 'Audit log 250 aktivitas terakhir'].map((item) => <div key={item} className="rounded-2xl border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200"><span className="mr-2 text-nexa-teal">✓</span>{item}</div>)}</div></div><Card className="mx-auto w-full max-w-md"><div className="mb-6"><p className="text-sm font-bold text-nexa-teal">Secure Login</p><h2 className="mt-1 text-2xl font-black">Masuk ke command center</h2><p className="mt-2 text-sm leading-6 text-slate-400">Login pakai akun Supabase yang dibuatkan admin. Role kamu otomatis terdeteksi dari email yang terdaftar di Team Directory.</p></div><form onSubmit={submit} className="space-y-4"><Input label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@nexatechlabs.my.id" required /><Input label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />{error && <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}<Button className="w-full" type="submit" disabled={busy}>{busy ? 'Memeriksa…' : 'Enter Ops Center'}</Button></form><div className="mt-5 rounded-2xl border border-white/10 bg-navy-950/60 p-4 text-xs leading-6 text-slate-400">Lupa password atau belum punya akun? Hubungi CEO/CTO — akun dikelola lewat Supabase Dashboard → Authentication.</div></Card></div></main>;
+
+  async function sendReset(event) {
+    event.preventDefault();
+    setBusy(true); setError(''); setInfo('');
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+    if (resetError) setError(resetError.message);
+    else setInfo('Link reset password sudah dikirim. Cek email (termasuk folder Spam/Promosi), lalu buka link itu di device ini untuk membuat password baru.');
+    setBusy(false);
+  }
+
+  return <main className="min-h-screen overflow-hidden bg-[radial-gradient(circle_at_top_left,_rgba(25,211,197,0.22),_transparent_35%),linear-gradient(135deg,_#06111f_0%,_#0a172a_52%,_#102540_100%)] text-white"><div className="mx-auto grid min-h-screen w-full max-w-7xl items-center gap-10 px-5 py-10 lg:grid-cols-[1.15fr_0.85fr]"><div><div className="mb-6 inline-flex items-center gap-2 rounded-full border border-nexa-teal/25 bg-nexa-teal/10 px-4 py-2 text-sm font-semibold text-nexa-mint"><span className="h-2 w-2 rounded-full bg-nexa-teal shadow-[0_0_20px_#19d3c5]" /> v3.4 · Supabase Cloud</div><h1 className="max-w-4xl text-5xl font-black leading-tight md:text-7xl">NEXA <span className="text-nexa-teal">Ops</span> Center</h1><p className="mt-5 max-w-2xl text-lg leading-8 text-slate-300">Internal operating system NEXA dengan database Postgres beneran. Project, CRM, QA, finance, attendance, approval, risk, report, semuanya tersinkronisasi realtime antar device. WhatsApp group resmi pensiun dari jabatan ERP. 🫡</p><div className="mt-8 grid gap-3 sm:grid-cols-2">{['Supabase Auth: login email + password asli', 'Database Postgres + Row Level Security', 'Realtime sync antar device & anggota tim', 'Audit log 250 aktivitas terakhir'].map((item) => <div key={item} className="rounded-2xl border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200"><span className="mr-2 text-nexa-teal">✓</span>{item}</div>)}</div></div><Card className="mx-auto w-full max-w-md">{mode === 'signin' ? <><div className="mb-6"><p className="text-sm font-bold text-nexa-teal">Secure Login</p><h2 className="mt-1 text-2xl font-black">Masuk ke command center</h2><p className="mt-2 text-sm leading-6 text-slate-400">Login pakai akun Supabase yang dibuatkan admin. Role kamu otomatis terdeteksi dari email yang terdaftar di Team Directory.</p></div><form onSubmit={submit} className="space-y-4"><Input label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@nexatechlabs.my.id" required /><Input label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />{error && <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}<Button className="w-full" type="submit" disabled={busy}>{busy ? 'Memeriksa…' : 'Enter Ops Center'}</Button></form><button type="button" onClick={() => { setMode('forgot'); setError(''); setInfo(''); }} className="mt-4 text-sm font-bold text-nexa-teal underline-offset-4 hover:underline">Lupa password?</button></> : <><div className="mb-6"><p className="text-sm font-bold text-nexa-teal">Reset Password</p><h2 className="mt-1 text-2xl font-black">Kirim link reset</h2><p className="mt-2 text-sm leading-6 text-slate-400">Masukkan email yang dipakai untuk login. Kami kirim link untuk membuat password baru.</p></div><form onSubmit={sendReset} className="space-y-4"><Input label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@nexatechlabs.my.id" required />{error && <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}{info && <p className="rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">{info}</p>}<Button className="w-full" type="submit" disabled={busy}>{busy ? 'Mengirim…' : 'Kirim Link Reset'}</Button></form><button type="button" onClick={() => { setMode('signin'); setError(''); setInfo(''); }} className="mt-4 text-sm font-bold text-nexa-teal underline-offset-4 hover:underline">← Kembali ke login</button></>}<div className="mt-5 rounded-2xl border border-white/10 bg-navy-950/60 p-4 text-xs leading-6 text-slate-400">Belum punya akun? Hubungi CEO/CTO — akun dikelola lewat Supabase Dashboard → Authentication.</div></Card></div></main>;
+}
+
+function ResetPasswordScreen({ onDone }) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    setError('');
+    if (password.length < 6) { setError('Password minimal 6 karakter.'); return; }
+    if (password !== confirm) { setError('Konfirmasi password tidak cocok.'); return; }
+    setBusy(true);
+    const { error: updateError } = await supabase.auth.updateUser({ password });
+    setBusy(false);
+    if (updateError) setError(updateError.message);
+    else setDone(true);
+  }
+  if (done) return <main className="grid min-h-screen place-items-center bg-[linear-gradient(135deg,_#06111f_0%,_#0a172a_52%,_#102540_100%)] px-5 text-white"><Card className="w-full max-w-md text-center"><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-emerald-400/15 text-2xl">✅</div><h2 className="mt-4 text-2xl font-black">Password berhasil diubah</h2><p className="mt-2 text-sm leading-6 text-slate-400">Silakan login lagi dengan password baru kamu.</p><Button className="mt-5 w-full" onClick={onDone}>Lanjut ke Login</Button></Card></main>;
+  return <main className="grid min-h-screen place-items-center bg-[linear-gradient(135deg,_#06111f_0%,_#0a172a_52%,_#102540_100%)] px-5 text-white"><Card className="w-full max-w-md"><div className="mb-6"><p className="text-sm font-bold text-nexa-teal">Reset Password</p><h2 className="mt-1 text-2xl font-black">Buat password baru</h2><p className="mt-2 text-sm leading-6 text-slate-400">Link reset valid. Masukkan password baru untuk akunmu.</p></div><form onSubmit={submit} className="space-y-4"><Input label="Password Baru" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required /><Input label="Konfirmasi Password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />{error && <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}<Button className="w-full" type="submit" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan Password Baru'}</Button></form></Card></main>;
 }
 
 function SetupScreen() {
@@ -146,11 +217,30 @@ function LoadingScreen({ text }) {
   return <main className="grid min-h-screen place-items-center bg-[linear-gradient(135deg,_#06111f_0%,_#0a172a_52%,_#102540_100%)] text-white"><div className="text-center"><div className="mx-auto grid h-14 w-14 animate-pulse place-items-center rounded-2xl bg-nexa-teal text-2xl font-black text-navy-950">N</div><p className="mt-4 text-sm font-bold text-slate-300">{text || 'Memuat data dari Supabase…'}</p></div></main>;
 }
 
+function globalSearch(data, query) {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const hits = [];
+  const push = (type, label, sub, target, scope) => hits.push({ type, label, sub, target, scope });
+  data.projects.forEach((p) => { if (`${p.name} ${p.client}`.toLowerCase().includes(q)) push('Project', p.name, p.client, 'projects', 'projects'); });
+  data.tasks.forEach((t) => { if (`${t.title} ${t.assignee} ${t.project}`.toLowerCase().includes(q)) push('Task', t.title, `${t.assignee} · ${t.status}`, 'tasks', 'tasks'); });
+  data.leads.forEach((l) => { if (`${l.business} ${l.contact}`.toLowerCase().includes(q)) push('Lead', l.business, l.status, 'crm', 'crm'); });
+  data.team.forEach((m) => { if (`${m.name} ${m.role} ${m.email}`.toLowerCase().includes(q)) push('Team', m.name, m.role, 'team', 'team'); });
+  (data.invoices || []).forEach((i) => { if (`${i.number} ${i.client}`.toLowerCase().includes(q)) push('Invoice', i.number, `${i.client} · ${i.status}`, 'finance', 'finance'); });
+  (data.paySlips || []).forEach((s) => { if (`${s.number} ${s.member}`.toLowerCase().includes(q)) push('Slip Gaji', s.number, s.member, 'payroll', 'payroll'); });
+  (data.bugs || []).forEach((b) => { if (`${b.title} ${b.project}`.toLowerCase().includes(q)) push('Bug', b.title, b.status, 'qa', 'qa'); });
+  return hits.slice(0, 12);
+}
+
 function Shell({ data, user, active, setActive, children, onLogout, syncState }) {
   const visibleNav = navItems.filter((item) => canAccess(user, item.scope));
   const syncLabel = { online: 'Cloud Synced', syncing: 'Syncing…', error: 'Sync Error', offline: 'Realtime Off' }[syncState] || 'Cloud';
   const syncTone = { online: 'success', syncing: 'warning', error: 'danger', offline: 'warning' }[syncState] || 'neutral';
-  return <div className="min-h-screen bg-[radial-gradient(circle_at_top_right,_rgba(25,211,197,0.18),_transparent_30%),linear-gradient(180deg,_#06111f_0%,_#0a172a_50%,_#06111f_100%)] text-white"><aside className="fixed inset-y-0 left-0 z-30 hidden w-80 border-r border-white/10 bg-navy-950/80 p-5 backdrop-blur-xl xl:block"><div className="mb-8 flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-nexa-teal text-xl font-black text-navy-950">N</div><div><h1 className="font-black leading-none">NEXA Ops</h1><p className="mt-1 text-xs text-slate-400">{data.meta.appVersion}</p></div></div><nav className="space-y-2">{visibleNav.map((item) => <button key={item.id} onClick={() => setActive(item.id)} className={cn('flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold transition', active === item.id ? 'bg-nexa-teal text-navy-950' : 'text-slate-300 hover:bg-white/[0.07] hover:text-white')}><span>{item.icon}</span><span>{item.label}</span></button>)}</nav><div className="absolute bottom-5 left-5 right-5 rounded-3xl border border-white/10 bg-white/[0.04] p-4"><p className="text-xs text-slate-400">Logged in as</p><p className="mt-1 font-black">{user.name}</p><p className="text-xs text-nexa-teal">{user.role}</p><Button variant="secondary" className="mt-4 w-full" onClick={onLogout}>Logout</Button></div></aside><header className="sticky top-0 z-20 border-b border-white/10 bg-navy-950/70 px-4 py-3 backdrop-blur-xl xl:ml-80"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.2em] text-nexa-teal">{data.meta.targetUrl}</p><h2 className="text-lg font-black md:text-2xl">{navItems.find((item) => item.id === active)?.label || 'NEXA Ops'}</h2></div><div className="flex items-center gap-2"><Pill tone={syncTone}>{syncLabel}</Pill><Pill tone="success">{user.role}</Pill></div><select className="w-full rounded-2xl border border-white/10 bg-navy-950 px-3 py-2 text-sm text-white xl:hidden" value={active} onChange={(e) => setActive(e.target.value)}>{visibleNav.map((item) => <option key={item.id} value={item.id}>{item.icon} {item.label}</option>)}</select></div></header><main className="px-4 py-6 xl:ml-80 xl:px-8">{children}</main></div>;
+  const notifications = buildNotifications(data, user);
+  const [showNotif, setShowNotif] = useState(false);
+  const [search, setSearch] = useState('');
+  const { canInstall, installed, promptInstall } = useInstallPrompt();
+  return <div className="min-h-screen bg-[radial-gradient(circle_at_top_right,_rgba(25,211,197,0.18),_transparent_30%),linear-gradient(180deg,_#06111f_0%,_#0a172a_50%,_#06111f_100%)] text-white"><aside className="fixed inset-y-0 left-0 z-30 hidden w-80 border-r border-white/10 bg-navy-950/80 p-5 backdrop-blur-xl xl:block"><div className="mb-8 flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-nexa-teal text-xl font-black text-navy-950">N</div><div><h1 className="font-black leading-none">NEXA Ops</h1><p className="mt-1 text-xs text-slate-400">{data.meta.appVersion}</p></div></div><nav className="space-y-2">{visibleNav.map((item) => <button key={item.id} onClick={() => setActive(item.id)} className={cn('flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold transition', active === item.id ? 'bg-nexa-teal text-navy-950' : 'text-slate-300 hover:bg-white/[0.07] hover:text-white')}><span>{item.icon}</span><span>{item.label}</span></button>)}</nav><div className="absolute bottom-5 left-5 right-5 rounded-3xl border border-white/10 bg-white/[0.04] p-4"><p className="text-xs text-slate-400">Logged in as</p><p className="mt-1 font-black">{user.name}</p><p className="text-xs text-nexa-teal">{user.role}</p><Button variant="secondary" className="mt-4 w-full" onClick={onLogout}>Logout</Button></div></aside><header className="sticky top-0 z-20 border-b border-white/10 bg-navy-950/80 backdrop-blur-xl xl:ml-80"><div className="flex items-center justify-between gap-2 px-4 py-3"><div className="min-w-0"><p className="truncate text-[10px] font-bold uppercase tracking-[0.2em] text-nexa-teal md:text-xs">{data.meta.targetUrl}</p><h2 className="truncate text-base font-black md:text-2xl">{navItems.find((item) => item.id === active)?.label || 'NEXA Ops'}</h2></div><div className="flex shrink-0 items-center gap-2"><div className="relative hidden md:block"><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari project, task, client…" className="w-56 rounded-2xl border border-white/10 bg-navy-950/70 px-3 py-2 text-sm text-white outline-none focus:border-nexa-teal/70 lg:w-72" />{search.trim().length >= 2 && <div className="absolute right-0 top-12 z-40 max-h-80 w-80 overflow-auto rounded-2xl border border-white/10 bg-navy-950/95 p-2 shadow-panel backdrop-blur-xl">{(() => { const results = globalSearch(data, search).filter((r) => canAccess(user, r.scope)); return results.length ? results.map((r, i) => <button key={i} onClick={() => { setActive(r.target); setSearch(''); }} className="flex w-full items-start gap-2 rounded-xl px-3 py-2 text-left hover:bg-white/[0.07]"><span className="mt-0.5 rounded-md bg-nexa-teal/15 px-1.5 py-0.5 text-[10px] font-black text-nexa-mint">{r.type}</span><span className="min-w-0"><span className="block truncate text-sm font-bold text-white">{r.label}</span><span className="block truncate text-xs text-slate-400">{r.sub}</span></span></button>) : <p className="px-3 py-4 text-center text-sm text-slate-500">Tidak ada hasil untuk "{search}"</p>; })()}</div>}</div>{canInstall && <button onClick={promptInstall} className="hidden rounded-2xl border border-nexa-teal/40 bg-nexa-teal/15 px-3 py-1.5 text-xs font-bold text-nexa-mint sm:inline-block" title="Install aplikasi">⤓ Install</button>}<div className="relative"><button onClick={() => setShowNotif((v) => !v)} className="relative rounded-2xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-sm" title="Notifikasi">🔔{notifications.length > 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white">{notifications.length}</span>}</button>{showNotif && <div className="absolute right-0 top-12 z-40 max-h-96 w-80 overflow-auto rounded-2xl border border-white/10 bg-navy-950/95 p-2 shadow-panel backdrop-blur-xl"><div className="flex items-center justify-between px-3 py-2"><p className="text-sm font-black">Notifikasi</p><Pill>{notifications.length}</Pill></div>{notifications.length ? notifications.map((n) => <button key={n.id} onClick={() => { setActive(n.target); setShowNotif(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-white/[0.07]"><span className="text-lg">{n.icon}</span><span className="flex-1 text-sm text-slate-200">{n.text}</span><span className={cn('h-2 w-2 rounded-full', n.tone === 'danger' ? 'bg-rose-400' : n.tone === 'warning' ? 'bg-amber-300' : 'bg-nexa-teal')} /></button>) : <p className="px-3 py-6 text-center text-sm text-slate-500">Semua aman. Tidak ada yang mendesak. 🎉</p>}{canInstall && <button onClick={promptInstall} className="mt-2 w-full rounded-xl border border-nexa-teal/40 bg-nexa-teal/15 px-3 py-2 text-sm font-bold text-nexa-mint sm:hidden">⤓ Install aplikasi ke HP</button>}</div>}</div><span className="hidden sm:inline-flex"><Pill tone={syncTone}>{syncLabel}</Pill></span><span className={cn('inline-block h-2.5 w-2.5 rounded-full sm:hidden', syncState === 'online' ? 'bg-emerald-400' : syncState === 'syncing' ? 'animate-pulse bg-amber-300' : 'bg-rose-400')} title={syncLabel} /><Pill tone="success">{user.role}</Pill><button onClick={onLogout} className="rounded-2xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-bold text-slate-200 xl:hidden" title="Logout">⎋</button></div></div><div className="px-4 pb-2 md:hidden"><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari project, task, client…" className="w-full rounded-2xl border border-white/10 bg-navy-950/70 px-3 py-2 text-sm text-white outline-none focus:border-nexa-teal/70" />{search.trim().length >= 2 && <div className="mt-2 max-h-72 space-y-1 overflow-auto rounded-2xl border border-white/10 bg-navy-950/95 p-2">{(() => { const results = globalSearch(data, search).filter((r) => canAccess(user, r.scope)); return results.length ? results.map((r, i) => <button key={i} onClick={() => { setActive(r.target); setSearch(''); }} className="flex w-full items-start gap-2 rounded-xl px-3 py-2 text-left hover:bg-white/[0.07]"><span className="mt-0.5 rounded-md bg-nexa-teal/15 px-1.5 py-0.5 text-[10px] font-black text-nexa-mint">{r.type}</span><span className="min-w-0"><span className="block truncate text-sm font-bold text-white">{r.label}</span><span className="block truncate text-xs text-slate-400">{r.sub}</span></span></button>) : <p className="px-3 py-4 text-center text-sm text-slate-500">Tidak ada hasil</p>; })()}</div>}</div><nav className="flex gap-2 overflow-x-auto px-4 pb-3 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:hidden">{visibleNav.map((item) => <button key={item.id} onClick={() => setActive(item.id)} className={cn('shrink-0 whitespace-nowrap rounded-full border px-4 py-2 text-xs font-bold transition', active === item.id ? 'border-nexa-teal bg-nexa-teal text-navy-950' : 'border-white/10 bg-white/[0.05] text-slate-300')}>{item.icon} {item.label}</button>)}</nav></header><main className="px-4 py-6 pb-16 xl:ml-80 xl:px-8">{children}</main></div>;
 }
 
 function AddTaskForm({ data, onAdd }) {
@@ -181,6 +271,12 @@ function Dashboard({ data, commit, user }) {
   const hadirToday = todayAttendance.filter((a) => ['Hadir', 'Remote'].includes(a.status)).length;
   const taskBreakdown = taskStatuses.map((s) => [s, data.tasks.filter((t) => t.status === s || (s === 'In Review' && t.status === 'Review')).length]);
   const cashTone = cash >= 5000000 ? 'success' : cash < 1000000 ? 'danger' : 'warning';
+  const myRecord = todayAttendance.find((a) => a.member === user?.name);
+  const myOpenTasks = data.tasks.filter((t) => t.assignee === user?.name && t.status !== 'Done').length;
+  function quickCheckIn() {
+    const time = new Date().toTimeString().slice(0, 5);
+    commit('attendance', (items) => [{ id: createId('att'), date: today(), member: user.name, status: 'Hadir', checkIn: time, checkOut: '', markedBy: user.name, note: '' }, ...items], `${user.name} check-in via dashboard`);
+  }
   const nextActions = [
     ['Kontrak/DP', data.projects.filter((p) => !['Internal', 'Signed'].includes(p.contractStatus) && p.client !== 'Internal Product').length, 'Project client tanpa kontrak signed'],
     ['QA Evidence', data.projects.filter((p) => ['Client Demo', 'Handover'].includes(p.workflow)).length, 'Pastikan test run tersedia sebelum demo'],
@@ -190,7 +286,7 @@ function Dashboard({ data, commit, user }) {
   return <div><SectionHeader eyebrow="Executive cockpit" title="CEO Command Dashboard" description="Ringkasan operasional NEXA: uang, client, bug, approval, risiko, dan kerja tim. Kalau ini merah semua, bukan dashboard yang salah, itu realita yang mengetuk pintu." action={<Button onClick={() => commit('decisions', (items) => [{ id: createId('dec'), date: today(), title: 'Daily CEO review completed', type: 'Operations', owner: 'Fauzan', status: 'Active', notes: 'Review dashboard dan next action hari ini.' }, ...items], 'Tambah decision log dari dashboard')}>Log CEO Review</Button>} />
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><MiniCard label="Saldo Kas" value={rupiah(cash)} hint={cash >= 5000000 ? 'Sehat' : cash < 1000000 ? 'Kritis' : 'Waspada'} tone={cashTone} /><MiniCard label="Total Client" value={clients.length} hint={`${hotLeads} hot/closing`} tone={hotLeads ? 'warning' : 'neutral'} /><MiniCard label="Active Projects" value={data.projects.filter((p) => !['Done', 'Closed'].includes(p.status)).length} hint="Pipeline + internal" /><MiniCard label="Absensi Hari Ini" value={`${hadirToday}/${data.team.length}`} hint={hadirToday === data.team.length ? 'Full team' : `${data.team.length - todayAttendance.length} belum absen`} tone={hadirToday === data.team.length ? 'success' : 'warning'} /></div>
     <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4"><MiniCard label="Overdue Tasks" value={overdue} hint={overdue ? 'Berbahaya' : 'Aman'} tone={overdue ? 'danger' : 'success'} /><MiniCard label="Open Bugs" value={openBugs} hint={openBugs ? 'Butuh QA' : 'Clean'} tone={openBugs ? 'warning' : 'success'} /><MiniCard label="Pending Approval" value={pendingApprovals} hint={pendingApprovals ? 'CEO action' : 'Clear'} tone={pendingApprovals ? 'warning' : 'success'} /><MiniCard label="Unpaid Invoice" value={rupiah(data.invoices.filter((i) => i.status !== 'Paid' && i.status !== 'Cancelled').reduce((s, i) => s + Number(i.amount || 0), 0))} hint="Tagih sesuai protokol" /></div>
-    <div className="mt-6"><Card><div className="mb-4 flex items-center justify-between"><h3 className="text-xl font-black">📢 Pengumuman CEO</h3><Pill>{(data.announcements || []).length}</Pill></div>{isCEO && <form onSubmit={postAnnouncement} className="mb-4 grid gap-3 md:grid-cols-[1fr_1.6fr_auto]"><Input label="Judul" value={annForm.title} onChange={(e) => setAnnForm((f) => ({ ...f, title: e.target.value }))} placeholder="Mis: Meeting Jumat dimajukan" /><Input label="Isi" value={annForm.body} onChange={(e) => setAnnForm((f) => ({ ...f, body: e.target.value }))} placeholder="Detail pengumuman" /><Button className="self-end" type="submit">Post</Button></form>}<div className="space-y-3">{(data.announcements || []).length ? (data.announcements || []).slice(0, 5).map((a) => <div key={a.id} className="rounded-2xl border border-white/10 bg-white/[0.035] p-4"><div className="flex flex-wrap items-start justify-between gap-2"><p className="font-black">{a.pinned && '📌 '}{a.title}</p><span className="flex items-center gap-2"><span className="text-xs text-slate-400">{a.date} · {a.author}</span>{isCEO && <button className="text-rose-300" onClick={() => commit('announcements', (items) => items.filter((x) => x.id !== a.id), `Hapus pengumuman: ${a.title}`)}>✕</button>}</span></div>{a.body && <p className="mt-2 text-sm leading-6 text-slate-300">{a.body}</p>}</div>) : <EmptyState text="Belum ada pengumuman." />}</div></Card></div>
+    <div className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.2em] text-nexa-teal">Profil Saya</p><h3 className="mt-1 text-xl font-black">Halo, {user?.name?.split(' ')[0]} 👋</h3><p className="mt-1 text-sm text-slate-400">{user?.role}{Number(user?.fee) > 0 ? ` · Fee ${user.fee}% dari pool` : ''} · {myOpenTasks} task aktif</p></div>{myRecord ? <Pill tone="success">Sudah absen: {myRecord.status}{myRecord.checkIn ? ` · in ${myRecord.checkIn}` : ''}</Pill> : <Button onClick={quickCheckIn}>✓ Check-in Hadir Sekarang</Button>}</div></div>\n    <div className="mt-6"><Card><div className="mb-4 flex items-center justify-between"><h3 className="text-xl font-black">📢 Pengumuman CEO</h3><Pill>{(data.announcements || []).length}</Pill></div>{isCEO && <form onSubmit={postAnnouncement} className="mb-4 grid gap-3 md:grid-cols-[1fr_1.6fr_auto]"><Input label="Judul" value={annForm.title} onChange={(e) => setAnnForm((f) => ({ ...f, title: e.target.value }))} placeholder="Mis: Meeting Jumat dimajukan" /><Input label="Isi" value={annForm.body} onChange={(e) => setAnnForm((f) => ({ ...f, body: e.target.value }))} placeholder="Detail pengumuman" /><Button className="self-end" type="submit">Post</Button></form>}<div className="space-y-3">{(data.announcements || []).length ? (data.announcements || []).slice(0, 5).map((a) => <div key={a.id} className="rounded-2xl border border-white/10 bg-white/[0.035] p-4"><div className="flex flex-wrap items-start justify-between gap-2"><p className="font-black">{a.pinned && '📌 '}{a.title}</p><span className="flex items-center gap-2"><span className="text-xs text-slate-400">{a.date} · {a.author}</span>{isCEO && <button className="text-rose-300" onClick={() => commit('announcements', (items) => items.filter((x) => x.id !== a.id), `Hapus pengumuman: ${a.title}`)}>✕</button>}</span></div>{a.body && <p className="mt-2 text-sm leading-6 text-slate-300">{a.body}</p>}</div>) : <EmptyState text="Belum ada pengumuman." />}</div></Card></div>
     <div className="mt-6 grid gap-5 xl:grid-cols-2"><Card><h3 className="mb-4 text-xl font-black">Task Pipeline</h3><div className="grid gap-3 sm:grid-cols-5">{taskBreakdown.map(([s, n]) => <div key={s} className="rounded-2xl border border-white/10 bg-white/[0.035] p-4 text-center"><p className="text-2xl font-black text-nexa-teal">{n}</p><p className="mt-1 text-xs font-bold text-slate-400">{s}</p></div>)}</div><div className="mt-4"><Progress value={data.tasks.length ? (taskBreakdown[4][1] / data.tasks.length) * 100 : 0} /><p className="mt-2 text-xs text-slate-400">{taskBreakdown[4][1]} dari {data.tasks.length} task selesai</p></div></Card><Card><h3 className="mb-4 text-xl font-black">Team Attendance Hari Ini</h3><div className="space-y-2">{data.team.map((m) => { const rec = todayAttendance.find((a) => a.member === m.name); return <div key={m.id} className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.035] p-3 text-sm"><span><b className="text-white">{m.name}</b> <span className="text-slate-400">· {m.role}</span></span><Pill>{rec ? rec.status : 'Belum absen'}</Pill></div>; })}</div></Card></div>
     <div className="mt-6 grid gap-5 xl:grid-cols-[1.2fr_0.8fr]"><Card><h3 className="mb-4 text-xl font-black">Project Health</h3><div className="space-y-4">{data.projects.map((p) => <div key={p.id} className="rounded-2xl border border-white/10 bg-white/[0.035] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-black">{p.name}</p><p className="mt-1 text-xs text-slate-400">{p.workflow} · {serviceName(p.serviceId)} · PM {p.pm}</p></div><div className="flex gap-2"><Pill>{p.health}</Pill><Pill>{p.dpStatus}</Pill></div></div><div className="mt-3"><Progress value={p.progress} /></div><p className="mt-2 text-xs text-slate-400">Progress {percent(p.progress)} · Deadline {p.deadline || 'belum diset'}</p></div>)}</div></Card><Card><h3 className="mb-4 text-xl font-black">Priority Radar</h3><div className="space-y-3">{nextActions.map(([label, value, hint]) => <div key={label} className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.035] p-4"><div><p className="font-black">{label}</p><p className="text-xs text-slate-400">{hint}</p></div><span className="text-2xl font-black text-nexa-teal">{value}</span></div>)}</div><div className="mt-5 rounded-2xl border border-nexa-teal/20 bg-nexa-teal/10 p-4 text-sm leading-6 text-slate-200">Cloud mode aktif: data tersimpan di Supabase Postgres dan tersinkronisasi realtime ke semua device. Tetap export JSON mingguan dari Settings sebagai backup.</div></Card></div>
     <div className="mt-6 grid gap-5 xl:grid-cols-2"><Card><h3 className="mb-4 text-xl font-black">Urgent Task</h3>{data.tasks.filter((t) => t.status !== 'Done').slice(0, 6).map((t) => <div key={t.id} className="mb-3 rounded-2xl border border-white/10 bg-white/[0.035] p-4"><div className="flex justify-between gap-3"><p className="font-bold">{t.title}</p><Pill>{t.priority}</Pill></div><p className="mt-1 text-xs text-slate-400">{t.project} · {t.assignee} · due {t.dueDate || 'belum diset'}</p></div>)}</Card><AuditLog data={data} compact /></div>
@@ -264,6 +360,39 @@ function Attendance({ data, commit, user }) {
     <div className="mt-5 grid gap-5 xl:grid-cols-[1.2fr_0.8fr]"><Card><h3 className="mb-4 text-xl font-black">Absensi {date}</h3><div className="space-y-3">{data.team.map((m) => { const rec = recordFor(m.name); const editable = canManage || m.name === user.name; return <div key={m.id} className="rounded-2xl border border-white/10 bg-white/[0.035] p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-black">{m.name}</p><p className="text-xs text-slate-400">{m.role}{rec?.markedBy ? ` · diabsen oleh ${rec.markedBy}` : ''}</p></div><div className="flex items-center gap-2"><Pill>{rec?.status || 'Belum absen'}</Pill>{rec?.checkIn && <span className="text-xs text-slate-400">in {rec.checkIn}{rec.checkOut ? ` · out ${rec.checkOut}` : ''}</span>}</div></div>{editable ? <div className="mt-3 flex flex-wrap gap-2">{attendanceStatuses.map((s) => <Button key={s} variant={rec?.status === s ? 'primary' : 'secondary'} className="px-3 py-1.5 text-xs" onClick={() => mark(m.name, s)}>{s}</Button>)}{rec && ['Hadir', 'Remote'].includes(rec.status) && !rec.checkOut && <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => checkOut(m.name)}>Check-out</Button>}</div> : <p className="mt-2 text-xs text-slate-500">Hanya CEO/CTO/PM yang bisa mengubah absensi anggota lain.</p>}{rec && editable && <div className="mt-3"><Input label="Catatan" value={rec.note || ''} onChange={(e) => updateNote(rec.id, e.target.value)} placeholder="Mis: izin setengah hari, ada UTS" /></div>}</div>; })}</div></Card><div className="space-y-5"><Card><h3 className="mb-4 text-xl font-black">Rekap Bulan {monthPrefix}</h3><Table columns={['Member', 'Hadir', 'Izin/Sakit/Cuti', 'Alpha']} rows={monthRecap} renderRow={(r) => <tr key={r.name}><td className="px-4 py-3"><p className="font-bold text-white">{r.name}</p><p className="text-xs text-slate-400">{r.role}</p></td><td className="px-4 py-3"><Pill tone="success">{r.hadir}</Pill></td><td className="px-4 py-3"><Pill tone="warning">{r.izin}</Pill></td><td className="px-4 py-3"><Pill tone={r.alpha ? 'danger' : 'neutral'}>{r.alpha}</Pill></td></tr>} /></Card><Card><h3 className="mb-4 text-xl font-black">Riwayat Absensi</h3><div className="max-h-[420px] space-y-3 overflow-auto">{(data.attendance || []).slice(0, 30).map((a) => <div key={a.id} className="rounded-2xl border border-white/10 bg-white/[0.035] p-4"><div className="flex justify-between gap-3"><p className="font-bold">{a.member}</p><Pill>{a.status}</Pill></div><p className="mt-1 text-xs text-slate-400">{a.date}{a.checkIn ? ` · in ${a.checkIn}` : ''}{a.checkOut ? ` · out ${a.checkOut}` : ''} · oleh {a.markedBy}</p>{a.note && <p className="mt-2 text-sm text-slate-400">{a.note}</p>}</div>)}</div></Card></div></div></div>;
 }
 
+function printSlipPDF(slip) {
+  const earn = (slip.earnings || []).map((e) => `<tr><td>${e.label}<br><small>${e.category}</small></td><td class="num">${rupiah(e.amount)}</td></tr>`).join('');
+  const ded = (slip.deductions || []).length ? (slip.deductions || []).map((d) => `<tr><td>${d.label}<br><small>${d.category}</small></td><td class="num">-${rupiah(d.amount)}</td></tr>`).join('') : '<tr><td colspan="2"><small>Tidak ada potongan</small></td></tr>';
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${slip.number}</title><style>
+  *{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;box-sizing:border-box}
+  body{margin:0;padding:32px;color:#0a172a}
+  .head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #0a172a;padding-bottom:16px}
+  .logo{width:44px;height:44px;border-radius:12px;background:#19d3c5;color:#06111f;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:24px}
+  h1{margin:0;font-size:20px}.muted{color:#5b6b82;font-size:13px;margin-top:2px}
+  .meta{margin-top:20px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:14px}
+  .meta b{color:#0a172a}
+  table{width:100%;border-collapse:collapse;margin-top:18px;font-size:14px}
+  th{text-align:left;background:#f1f5f9;padding:8px 10px;font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#5b6b82}
+  td{padding:10px;border-bottom:1px solid #e2e8f0;vertical-align:top}
+  small{color:#94a3b8}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .total{margin-top:18px;display:flex;justify-content:space-between;align-items:center;background:#0a172a;color:#fff;padding:16px 20px;border-radius:12px}
+  .total .v{font-size:22px;font-weight:900;color:#19d3c5}
+  .foot{margin-top:24px;font-size:12px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:12px}
+  @media print{body{padding:0}}
+  </style></head><body onload="window.print()">
+  <div class="head"><div><div style="display:flex;gap:12px;align-items:center"><div class="logo">N</div><div><h1>SLIP GAJI</h1><div class="muted">NEXA Tech Labs</div></div></div></div><div style="text-align:right"><div style="font-weight:900">${slip.number}</div><div class="muted">${slip.status}</div></div></div>
+  <div class="meta"><div><b>Nama:</b> ${slip.member}</div><div><b>Periode:</b> ${slip.period}</div><div><b>Role:</b> ${slip.role}</div><div><b>Project:</b> ${slip.project}</div><div><b>Pool Fee Tim (50%):</b> ${rupiah(slip.poolAmount)}</div><div><b>Persentase:</b> ${slip.percent}%</div></div>
+  <table><thead><tr><th>Pemasukan</th><th class="num">Jumlah</th></tr></thead><tbody>${earn}</tbody></table>
+  <table><thead><tr><th>Potongan</th><th class="num">Jumlah</th></tr></thead><tbody>${ded}</tbody></table>
+  <div class="total"><span>TOTAL DITERIMA (NET)</span><span class="v">${rupiah(slipNet(slip))}</span></div>
+  <div class="foot">Diterbitkan oleh ${slip.issuedBy} · ${(slip.issuedAt || '').slice(0, 10)} · Slip ini sah tanpa tanda tangan basah. ${APP_URL}</div>
+  </body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { alert('Pop-up diblokir. Izinkan pop-up untuk download PDF slip.'); return; }
+  w.document.write(html);
+  w.document.close();
+}
+
 function slipNet(slip) {
   const earn = (slip.earnings || []).reduce((s, e) => s + Number(e.amount || 0), 0);
   const ded = (slip.deductions || []).reduce((s, d) => s + Number(d.amount || 0), 0);
@@ -332,9 +461,34 @@ function Payroll({ data, commit, user }) {
         <div className="mt-4"><h4 className="mb-2 font-black text-rose-200">Potongan</h4><div className="space-y-2">{(selected.deductions || []).length ? (selected.deductions || []).map((d) => <div key={d.id} className="flex items-center justify-between rounded-2xl border border-rose-400/20 bg-rose-500/[0.06] p-3 text-sm"><span>{d.label} <span className="text-xs text-slate-400">· {d.category}</span></span><span className="flex items-center gap-2"><b>-{rupiah(d.amount)}</b>{canManage && selected.status !== 'Paid' && <button className="text-rose-300" onClick={() => removeLine(selected, 'deduction', d.id)}>✕</button>}</span></div>) : <p className="text-sm text-slate-500">Tidak ada potongan.</p>}</div></div>
         <div className="mt-5 flex items-center justify-between rounded-2xl border border-nexa-teal/30 bg-nexa-teal/10 p-4"><p className="font-black">TOTAL DITERIMA (NET)</p><p className="text-2xl font-black text-nexa-teal">{rupiah(slipNet(selected))}</p></div>
         {canManage && selected.status !== 'Paid' && <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.035] p-4"><h4 className="mb-3 font-black">Tambah Item</h4><div className="grid gap-3 md:grid-cols-4"><Select label="Jenis" value={lineForm.kind} onChange={(e) => setLineForm((f) => ({ ...f, kind: e.target.value, category: e.target.value === 'earning' ? 'Bonus' : 'Kasbon' }))}><option value="earning">Pemasukan</option><option value="deduction">Potongan</option></Select><Select label="Kategori" value={lineForm.category} onChange={(e) => setLineForm((f) => ({ ...f, category: e.target.value }))}>{(lineForm.kind === 'earning' ? earningCategories : deductionCategories).map((c) => <option key={c}>{c}</option>)}</Select><Input label="Keterangan" value={lineForm.label} onChange={(e) => setLineForm((f) => ({ ...f, label: e.target.value }))} placeholder="Mis: bonus lembur deploy" /><Input label="Jumlah" type="number" value={lineForm.amount} onChange={(e) => setLineForm((f) => ({ ...f, amount: e.target.value }))} /></div><Button className="mt-3" onClick={() => addLine(selected)}>Tambahkan</Button></div>}
-        <div className="mt-5 flex flex-wrap gap-2">{canManage && <Select label="" value={selected.status} onChange={(e) => updateSlip(selected.id, { status: e.target.value }, `Update status slip ${selected.member}`)}>{slipStatuses.map((s) => <option key={s}>{s}</option>)}</Select>}<Button variant="secondary" onClick={() => copyToClipboard(slipText(selected))}>Copy Slip (kirim via WA)</Button>{canManage && selected.status !== 'Paid' && <Button onClick={() => markPaid(selected)}>Tandai Dibayar + Catat Pengeluaran</Button>}</div>
+        <div className="mt-5 flex flex-wrap gap-2">{canManage && <Select label="" value={selected.status} onChange={(e) => updateSlip(selected.id, { status: e.target.value }, `Update status slip ${selected.member}`)}>{slipStatuses.map((s) => <option key={s}>{s}</option>)}</Select>}<Button variant="secondary" onClick={() => copyToClipboard(slipText(selected))}>Copy Slip (kirim via WA)</Button><Button variant="secondary" onClick={() => printSlipPDF(selected)}>⤓ Download PDF</Button>{canManage && selected.status !== 'Paid' && <Button onClick={() => markPaid(selected)}>Tandai Dibayar + Catat Pengeluaran</Button>}</div>
         <p className="mt-3 text-xs text-slate-500">Saat ditandai dibayar, pengeluaran kategori "Gaji/Fee Tim" otomatis tercatat di Finance.</p></Card> : <Card><EmptyState text="Pilih slip di kiri untuk lihat rincian pemasukan, potongan, dan total bersih." /></Card>}
     </div></div>;
+}
+
+function Calendar({ data, setActive }) {
+  const [cursor, setCursor] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const events = [];
+  data.projects.forEach((p) => { if (p.deadline) events.push({ date: p.deadline, type: 'Project', label: p.name, tone: 'warning', target: 'projects' }); });
+  data.tasks.forEach((t) => { if (t.dueDate && t.status !== 'Done') events.push({ date: t.dueDate, type: 'Task', label: t.title, tone: t.dueDate < today() ? 'danger' : 'neutral', target: 'tasks' }); });
+  (data.invoices || []).forEach((i) => { if (i.dueDate && i.status !== 'Paid') events.push({ date: i.dueDate, type: 'Invoice', label: `${i.number} · ${i.client}`, tone: 'warning', target: 'finance' }); });
+
+
+  const first = new Date(cursor.y, cursor.m, 1);
+  const startDay = first.getDay();
+  const daysInMonth = new Date(cursor.y, cursor.m + 1, 0).getDate();
+  const monthName = first.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  const cells = [];
+  for (let i = 0; i < startDay; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  function dateStr(d) { return `${cursor.y}-${String(cursor.m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`; }
+  function shift(delta) { const m = cursor.m + delta; const y = cursor.y + Math.floor(m / 12); setCursor({ y, m: ((m % 12) + 12) % 12 }); }
+  const upcoming = events.filter((e) => e.date >= today()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12);
+  const toneClass = { danger: 'bg-rose-500/20 text-rose-200 border-rose-400/30', warning: 'bg-amber-400/15 text-amber-200 border-amber-300/30', neutral: 'bg-nexa-teal/15 text-nexa-mint border-nexa-teal/30' };
+
+  return <div><SectionHeader eyebrow="Timeline" title="Kalender Deadline" description="Semua deadline project, jatuh tempo invoice, due date task, dan akhir kontrak dalam satu tampilan. Karena 'lupa deadline' bukan alasan, itu gejala." action={<div className="flex items-center gap-2"><Button variant="secondary" onClick={() => shift(-1)}>←</Button><span className="min-w-40 text-center font-black">{monthName}</span><Button variant="secondary" onClick={() => shift(1)}>→</Button></div>} />
+    <div className="grid gap-5 xl:grid-cols-[1.4fr_0.6fr]"><Card><div className="grid grid-cols-7 gap-1 text-center text-xs font-black text-slate-400">{['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map((d) => <div key={d} className="py-2">{d}</div>)}</div><div className="grid grid-cols-7 gap-1">{cells.map((d, i) => { if (!d) return <div key={i} />; const ds = dateStr(d); const dayEvents = events.filter((e) => e.date === ds); const isToday = ds === today(); return <div key={i} className={cn('min-h-16 rounded-xl border p-1.5 text-left', isToday ? 'border-nexa-teal bg-nexa-teal/10' : 'border-white/10 bg-white/[0.025]')}><div className={cn('text-xs font-black', isToday ? 'text-nexa-teal' : 'text-slate-400')}>{d}</div><div className="mt-1 space-y-1">{dayEvents.slice(0, 3).map((e, j) => <button key={j} onClick={() => setActive(e.target)} className={cn('block w-full truncate rounded border px-1 py-0.5 text-left text-[10px] font-bold', toneClass[e.tone])} title={`${e.type}: ${e.label}`}>{e.label}</button>)}{dayEvents.length > 3 && <span className="text-[10px] text-slate-500">+{dayEvents.length - 3} lagi</span>}</div></div>; })}</div></Card>
+      <Card><h3 className="mb-4 text-xl font-black">Mendatang</h3><div className="space-y-2">{upcoming.length ? upcoming.map((e, i) => { const late = e.date < today(); return <button key={i} onClick={() => setActive(e.target)} className="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.035] p-3 text-left hover:bg-white/[0.06]"><span className={cn('rounded-md border px-1.5 py-0.5 text-[10px] font-black', toneClass[e.tone])}>{e.type}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-white">{e.label}</span><span className="block text-xs text-slate-400">{e.date}{late ? ` · telat ${daysLate(e.date)}h` : ''}</span></span></button>; }) : <EmptyState text="Tidak ada deadline mendatang." />}</div></Card></div></div>;
 }
 
 function CRM({ data, commit }) {
@@ -434,6 +588,26 @@ function SOPCenter() {
   return <div><SectionHeader eyebrow="Operating manual" title="SOP Center" description="Ringkasan aturan kerja NEXA yang sudah ditanam ke dashboard. Bukan pengganti PDF final, tapi cukup buat mengurangi ritual 'aturannya di mana ya?' tiap 20 menit." /><div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-3">{sopLibrary.map((s) => <Card key={s.section}><p className="text-xs font-black uppercase tracking-[0.2em] text-nexa-teal">{s.owner}</p><h3 className="mt-2 text-xl font-black">{s.section}</h3><p className="mt-3 text-sm leading-6 text-slate-300">{s.rule}</p></Card>)}</div><Card className="mt-5"><h3 className="mb-4 text-xl font-black">Rate Card</h3><Table columns={['ID', 'Service', 'Min', 'Standard', 'Complex', 'ETA']} rows={services} renderRow={(s) => <tr key={s.id}><td className="px-4 py-3 font-black text-nexa-teal">{s.id}</td><td className="px-4 py-3"><p className="font-bold text-white">{s.name}</p><p className="text-xs text-slate-400">{s.desc}</p></td><td className="px-4 py-3">{rupiah(s.min)}</td><td className="px-4 py-3">{rupiah(s.standard)}</td><td className="px-4 py-3">{s.complex ? rupiah(s.complex) : 'CEO'}</td><td className="px-4 py-3">{s.eta}</td></tr>} /></Card><Card className="mt-5"><h3 className="mb-4 text-xl font-black">Revision Rules</h3><div className="grid gap-3 md:grid-cols-2">{revisionRules.map((r) => <div key={r.service} className="rounded-2xl border border-white/10 bg-white/[0.035] p-4"><p className="font-black">{r.service}</p><p className="mt-2 text-sm text-slate-400">Included revision: {r.included}x</p><p className="text-sm text-slate-400">{r.extra}</p></div>)}</div></Card></div>;
 }
 
+function ChangePassword() {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    setError(''); setInfo('');
+    if (password.length < 6) { setError('Password minimal 6 karakter.'); return; }
+    if (password !== confirm) { setError('Konfirmasi password tidak cocok.'); return; }
+    setBusy(true);
+    const { error: updateError } = await supabase.auth.updateUser({ password });
+    setBusy(false);
+    if (updateError) setError(updateError.message);
+    else { setInfo('Password berhasil diubah.'); setPassword(''); setConfirm(''); }
+  }
+  return <Card><h3 className="mb-4 text-xl font-black">Ganti Password</h3><p className="mb-4 text-sm leading-6 text-slate-400">Ganti password akunmu sendiri tanpa lewat Supabase Dashboard.</p><form onSubmit={submit} className="space-y-3"><Input label="Password Baru" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required /><Input label="Konfirmasi Password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />{error && <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}{info && <p className="rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">{info}</p>}<Button type="submit" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan Password Baru'}</Button></form></Card>;
+}
+
 function Settings({ data, user, onImport, onReset }) {
   const [importError, setImportError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -447,7 +621,7 @@ function Settings({ data, user, onImport, onReset }) {
     } catch (error) { setImportError(error.message); }
     setBusy(false);
   }
-  return <div><SectionHeader eyebrow="Cloud survival kit" title="Settings, Backup & Audit Trail" description="Data utama hidup di Supabase Postgres dan tersinkronisasi realtime. Export JSON tetap disarankan sebagai backup mingguan, karena paranoia yang terjadwal itu namanya disaster recovery." action={<Button onClick={() => downloadJson(`nexa-ops-backup-${today()}.json`, data)}>Export Backup</Button>} /><div className="grid gap-5 xl:grid-cols-[0.8fr_1.2fr]"><Card><h3 className="mb-4 text-xl font-black">Backup Center</h3><div className="space-y-3"><Button className="w-full" onClick={() => downloadJson(`nexa-ops-backup-${today()}.json`, data)}>Download JSON Backup</Button><label className="block cursor-pointer rounded-2xl border border-dashed border-white/20 bg-white/[0.035] p-5 text-center text-sm text-slate-300"><input type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />{busy ? 'Mengunggah ke Supabase…' : 'Click to import backup JSON (restore ke database)'}</label>{importError && <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">{importError}</p>}<Button variant="danger" className="w-full" disabled={busy} onClick={() => { if (confirm('Reset SEMUA data di database Supabase ke seed v3.0? Ini menimpa data semua user.')) onReset(); }}>Reset Seed Data (Cloud)</Button></div><div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.035] p-4 text-sm leading-6 text-slate-400"><p><b className="text-white">Storage:</b> {data.meta.databaseMode}</p><p><b className="text-white">Version:</b> {data.meta.appVersion}</p><p><b className="text-white">Login sebagai:</b> {user.name} · {user.role}</p><p><b className="text-white">URL target:</b> {APP_URL}</p></div></Card><AuditLog data={data} /></div></div>;
+  return <div><SectionHeader eyebrow="Cloud survival kit" title="Settings, Backup & Audit Trail" description="Data utama hidup di Supabase Postgres dan tersinkronisasi realtime. Export JSON tetap disarankan sebagai backup mingguan, karena paranoia yang terjadwal itu namanya disaster recovery." action={<Button onClick={() => downloadJson(`nexa-ops-backup-${today()}.json`, data)}>Export Backup</Button>} /><div className="grid gap-5 xl:grid-cols-[0.8fr_1.2fr]"><Card><h3 className="mb-4 text-xl font-black">Backup Center</h3><div className="space-y-3"><Button className="w-full" onClick={() => downloadJson(`nexa-ops-backup-${today()}.json`, data)}>Download JSON Backup</Button><label className="block cursor-pointer rounded-2xl border border-dashed border-white/20 bg-white/[0.035] p-5 text-center text-sm text-slate-300"><input type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />{busy ? 'Mengunggah ke Supabase…' : 'Click to import backup JSON (restore ke database)'}</label>{importError && <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">{importError}</p>}<Button variant="danger" className="w-full" disabled={busy} onClick={() => { if (confirm('Reset SEMUA data di database Supabase ke seed v3.0? Ini menimpa data semua user.')) onReset(); }}>Reset Seed Data (Cloud)</Button></div><div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.035] p-4 text-sm leading-6 text-slate-400"><p><b className="text-white">Storage:</b> {data.meta.databaseMode}</p><p><b className="text-white">Version:</b> {data.meta.appVersion}</p><p><b className="text-white">Login sebagai:</b> {user.name} · {user.role}</p><p><b className="text-white">URL target:</b> {APP_URL}</p></div></Card><div className="space-y-5"><ChangePassword /><AuditLog data={data} /></div></div></div>;
 }
 
 function AuditLog({ data, compact }) {
@@ -457,6 +631,7 @@ function AuditLog({ data, compact }) {
 export default function App() {
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [syncState, setSyncState] = useState('online');
@@ -467,7 +642,10 @@ export default function App() {
   useEffect(() => {
     if (!supabaseConfigured) { setAuthReady(true); return; }
     supabase.auth.getSession().then(({ data: result }) => { setSession(result.session); setAuthReady(true); });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => { setSession(nextSession); });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'PASSWORD_RECOVERY') setRecoveryMode(true);
+      setSession(nextSession);
+    });
     return () => sub.subscription.unsubscribe();
   }, []);
 
@@ -537,6 +715,7 @@ export default function App() {
 
   if (!supabaseConfigured) return <SetupScreen />;
   if (!authReady) return <LoadingScreen text="Memeriksa sesi login…" />;
+  if (recoveryMode) return <ResetPasswordScreen onDone={async () => { await supabase.auth.signOut(); setRecoveryMode(false); }} />;
   if (!session) return <Login />;
   if (loadError) return <main className="grid min-h-screen place-items-center bg-navy-950 px-5 text-white"><Card className="max-w-xl"><h2 className="text-2xl font-black text-rose-200">Gagal terhubung ke database</h2><p className="mt-3 text-sm leading-7 text-slate-300">{loadError}</p><p className="mt-2 text-xs text-slate-500">Pastikan supabase/schema.sql sudah dijalankan dan RLS policy aktif. Lalu refresh halaman.</p><div className="mt-4 flex gap-2"><Button onClick={() => window.location.reload()}>Coba Lagi</Button><Button variant="secondary" onClick={logout}>Logout</Button></div></Card></main>;
   if (!data || !user) return <LoadingScreen />;
@@ -547,6 +726,7 @@ export default function App() {
     projects: <Projects data={data} commit={commit} />,
     tasks: <Tasks data={data} commit={commit} user={user} />,
     attendance: <Attendance data={data} commit={commit} user={user} />,
+    calendar: <Calendar data={data} setActive={setActive} />,
     crm: <CRM data={data} commit={commit} />,
     contracts: <Contracts data={data} commit={commit} />,
     qa: <QALab data={data} commit={commit} />,

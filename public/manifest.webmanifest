@@ -1,9 +1,16 @@
 {
   "name": "NEXA Ops Center",
   "short_name": "NEXA Ops",
+  "description": "Internal operations system NEXA — projects, attendance, payroll, finance, realtime.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait-primary",
   "background_color": "#06111f",
   "theme_color": "#06111f",
-  "icons": [{ "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
 }

@@ -100,6 +100,10 @@ export const licenseRules = [
 ];
 
 export const sopLibrary = [
+  { section: 'Onboarding Karyawan Baru', owner: 'CEO + Finance', rule: '1) CEO tambah anggota di modul Team (nama, email login, role, fee %). 2) Admin buat akun di Supabase Auth dengan email yang SAMA + password sementara, centang Auto Confirm. 3) Kirim password via DM pribadi (bukan grup). 4) Hari pertama: login, check-in absensi, baca SOP Center. 5) Fee % awal kecil, naik sesuai kontribusi (contoh: Yusuf 2% sampai konsisten posting).' },
+  { section: 'Email Login', owner: 'CEO + CTO', rule: 'Email login boleh email apa saja (Gmail pribadi sah) — yang penting email di Supabase Auth = email di Team Directory. Email domain nexatechlabs.my.id tidak wajib aktif karena app tidak mengirim email verifikasi (Auto Confirm). Disarankan Gmail aktif agar fitur reset password bisa dipakai.' },
+  { section: 'Install Aplikasi (PWA)', owner: 'Semua', rule: 'Buka app di browser HP, ketuk menu browser → Add to Home Screen / Install. Di desktop Chrome ada ikon install di address bar atau tombol Install di pojok kanan atas app. Setelah terinstall, app jalan seperti aplikasi biasa, bisa diakses dari home screen.' },
+  { section: 'Offboarding', owner: 'CEO', rule: 'Anggota keluar: klik Nonaktifkan di Team Directory (akses langsung jadi Guest), hapus user di Supabase Auth maksimal 24 jam, slip gaji terakhir diselesaikan Finance.' },
   { section: 'Visi, Misi & Nilai', owner: 'CEO', rule: 'Profesional tapi manusiawi, transparan, saling support, berani salah cepat belajar.' },
   { section: 'Jam Kerja', owner: 'PM', rule: 'Senin-Jumat 18.00–22.00 WIB, Sabtu 13.00–17.00, Minggu on-call urgent.' },
   { section: 'Kontrak & Client', owner: 'CEO + Finance', rule: 'Kontrak tertulis, email, DP 30%, scope spesifik, out-of-scope kena addendum.' },
@@ -115,8 +119,8 @@ export const sopLibrary = [
 export const seedData = {
   meta: {
     appName: 'NEXA Ops Center',
-    appVersion: 'v3.2 Supabase Edition',
-    storageVersion: 320,
+    appVersion: 'v4.0 Supabase Edition',
+    storageVersion: 400,
     databaseMode: 'SUPABASE_POSTGRES_CLOUD',
     targetUrl: APP_URL,
     sopVersion: 'NEXA SOP v2.3 FINAL · Berlaku 8 Juni 2026',
