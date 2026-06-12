@@ -115,8 +115,8 @@ export const sopLibrary = [
 export const seedData = {
   meta: {
     appName: 'NEXA Ops Center',
-    appVersion: 'v3.1 Supabase Edition',
-    storageVersion: 310,
+    appVersion: 'v3.2 Supabase Edition',
+    storageVersion: 320,
     databaseMode: 'SUPABASE_POSTGRES_CLOUD',
     targetUrl: APP_URL,
     sopVersion: 'NEXA SOP v2.3 FINAL · Berlaku 8 Juni 2026',
@@ -183,6 +183,9 @@ export const seedData = {
     { id: 'meet-001', title: 'Meeting Rutin NEXA', date: '', type: 'Rutin', leader: 'Fauzan + Iqbal', attendees: 'Semua anggota', agenda: 'Update progress project, target bulan depan, isu, pengumuman CEO/PM.', notes: '', driveUploaded: 'No' }
   ],
   paySlips: [],
+  announcements: [
+    { id: 'ann-001', date: new Date().toISOString().slice(0, 10), author: 'Muhamad Fauzan', title: 'Selamat datang di Ops Center v3.2', body: 'Semua koordinasi project, absensi, dan slip gaji sekarang lewat sini. Pengumuman penting dari CEO muncul di panel ini.', pinned: true }
+  ],
   decisions: [
     { id: 'dec-002', date: new Date().toISOString().slice(0, 10), title: 'Fee Yusuf disesuaikan menjadi 2% dari pool', type: 'Finance', owner: 'Fauzan', status: 'Active', notes: 'Baru 1 kali posting konten. Persentase naik lagi seiring konsistensi output. Sisa pool masuk kas NEXA.' },
     { id: 'dec-001', date: new Date().toISOString().slice(0, 10), title: 'Gunakan NEXA Ops Center sebagai dashboard internal', type: 'Operations', owner: 'Fauzan', status: 'Active', notes: 'v3.0 Supabase Edition: Postgres + Auth + Realtime, deploy ke ops.nexatechlabs.my.id.' }

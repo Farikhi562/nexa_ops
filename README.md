@@ -1,10 +1,16 @@
-# NEXA Ops Center v3.1 — Supabase Edition
+# NEXA Ops Center v3.2 — Supabase Edition
 
 Internal operations dashboard for NEXA Tech Labs, built with React + Vite + Tailwind + **Supabase** (Postgres, Auth, Realtime).
 
 Target URL: `ops.nexatechlabs.my.id`
 
-## Baru di v3.1: Payroll / Slip Gaji 🧾
+## Baru di v3.2: CEO Tools
+
+- **Tambah Anggota Baru** (CEO): form di modul Team — nama, email login, role, fee %. Catatan: akun password tetap dibuat di Supabase Auth (Authentication → Add user) dengan email yang sama; aplikasi yang menentukan role-nya.
+- **Nonaktifkan anggota** (CEO): satu klik di Team Directory. Anggota Inactive yang login otomatis turun jadi Guest (akses dicabut tanpa hapus akun).
+- **Pengumuman CEO**: panel broadcast di Dashboard, semua anggota melihatnya, hanya CEO yang bisa posting/hapus.
+
+## v3.1: Payroll / Slip Gaji 🧾
 
 - **Hitungan otomatis**: nilai project → pool fee tim 50% → dibagi otomatis sesuai persentase tiap anggota.
 - **Persenan diatur CEO**: hanya CEO yang bisa mengubah persentase fee (panel khusus di modul Slip Gaji, tersimpan ke database). Total > 100% otomatis diberi peringatan; sisa persen masuk kas NEXA.
